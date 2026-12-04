@@ -30,12 +30,7 @@ fn run_async<F: std::future::Future<Output = Result<()>>>(fut: F) -> Result<()> 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!(
-            "{} v{} ({})",
-            gui::APP_DISPLAY_NAME,
-            env!("CARGO_PKG_VERSION"),
-            gui::UPSTREAM_CREDIT
-        );
+        println!("{} v{}", gui::APP_DISPLAY_NAME, env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--check-update") {
