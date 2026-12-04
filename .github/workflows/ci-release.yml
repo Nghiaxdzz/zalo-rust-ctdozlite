@@ -508,7 +508,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag_name }}
           target_commitish: ${{ github.sha }}
-          name: ctdozlite ${{ needs.prepare.outputs.tag_name }}
+          name: Zalo Rust - ctdozlite ${{ needs.prepare.outputs.tag_name }}
           files: release_assets/*
           generate_release_notes: true
           body_path: release-notes.md
