@@ -1331,22 +1331,13 @@ fn settings_default_glass_opacity() -> f32 {
 }
 
 /// Liquid Glass needs a per-pixel-alpha window, which must be requested before the window
-/// exists. `main` asks this before building the viewport; toggling it later needs a restart.
-/// `--no-glass` / `CTDOZLITE_NO_GLASS=1` force it off (escape hatch for broken GL drivers).
+/// exists. On Windows the window always gets alpha so the effect can be switched on and off live
+/// (title bar button, Ctrl+Shift+G, Settings); with glass off the frame is cleared opaque.
+/// `--no-glass` / `CTDOZLITE_NO_GLASS=1` force a plain window (escape hatch for broken GL drivers).
 pub fn liquid_glass_startup_enabled() -> bool {
-    if !cfg!(target_os = "windows") {
-        return false;
-    }
-    if std::env::args().any(|a| a == "--no-glass")
-        || std::env::var("CTDOZLITE_NO_GLASS").is_ok_and(|v| v == "1")
-    {
-        return false;
-    }
-    std::fs::read_to_string("app_settings.json")
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v.get("liquid_glass").and_then(|b| b.as_bool()))
-        .unwrap_or(true)
+    cfg!(target_os = "windows")
+        && !std::env::args().any(|a| a == "--no-glass")
+        && !std::env::var("CTDOZLITE_NO_GLASS").is_ok_and(|v| v == "1")
 }
 
 /// Rule lọc của 1 Chat Folder (WaveA3, Telegram-style).
@@ -3357,6 +3348,26 @@ impl ZaloGuiApp {
             pal.apply_liquid_glass(self.settings.normalized_glass_opacity());
         }
         self.cached_palette = pal;
+    }
+
+    /// Flip Liquid Glass on/off, persist it and tell the user.
+    pub(super) fn toggle_liquid_glass(&mut self) {
+        if !self.glass_window_transparent {
+            self.show_toast(if cfg!(target_os = "windows") {
+                "Hiệu ứng kính đang bị tắt bằng --no-glass / CTDOZLITE_NO_GLASS"
+            } else {
+                "Liquid Glass hiện chỉ hỗ trợ Windows"
+            });
+            return;
+        }
+        self.settings.liquid_glass = !self.settings.liquid_glass;
+        self.settings.save();
+        self.theme_dirty = true;
+        self.show_toast(if self.settings.liquid_glass {
+            "Đã bật Liquid Glass (Ctrl+Shift+G để tắt)"
+        } else {
+            "Đã tắt Liquid Glass (Ctrl+Shift+G để bật)"
+        });
     }
 
     /// Liquid Glass is live: enabled in settings and the window has per-pixel alpha.
@@ -6557,6 +6568,9 @@ impl ZaloGuiApp {
             self.ensure_windows_frameless_subclass(ctx);
             self.sync_liquid_glass_backdrop();
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::G)) {
+            self.toggle_liquid_glass();
+        }
 
         #[cfg(not(windows))]
         {
@@ -7428,6 +7442,42 @@ impl ZaloGuiApp {
                         }
 
                         buttons_left_x = th_rect.left();
+
+                        if self.glass_window_transparent {
+                            let (gl_rect, gl_resp) =
+                                ui.allocate_exact_size(Vec2::new(36.0, 32.0), Sense::click());
+                            if gl_resp.hovered() {
+                                ui.painter()
+                                    .rect_filled(gl_rect, Rounding::ZERO, pal.bg_hover);
+                            }
+                            let gl_color = if self.settings.liquid_glass {
+                                if gl_resp.hovered() { pal.primary_hover } else { pal.primary }
+                            } else if gl_resp.hovered() {
+                                pal.text_primary
+                            } else {
+                                pal.text_muted
+                            };
+                            ui.painter().text(
+                                gl_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                lucide::SPARKLES,
+                                FontId::proportional(13.5),
+                                gl_color,
+                            );
+                            let tip = if self.settings.liquid_glass {
+                                "Tắt Liquid Glass (Ctrl+Shift+G)"
+                            } else {
+                                "Bật Liquid Glass (Ctrl+Shift+G)"
+                            };
+                            if gl_resp
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                self.toggle_liquid_glass();
+                            }
+                            buttons_left_x = gl_rect.left();
+                        }
 
                         if title_bar_shows_lock_button(
                             self.app_locked,

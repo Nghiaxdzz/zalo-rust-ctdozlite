@@ -3685,7 +3685,7 @@ impl ZaloGuiApp {
                                                 ui.horizontal_wrapped(|ui| {
                                                     if ui.checkbox(
                                                         &mut self.settings.liquid_glass,
-                                                        RichText::new("Bật hiệu ứng kính: nền làm mờ desktop phía sau, panel trong suốt, viền phản quang")
+                                                        RichText::new("Bật hiệu ứng kính: nền làm mờ desktop phía sau, panel trong suốt, viền phản quang (Ctrl+Shift+G hoặc nút ✨ trên thanh tiêu đề)")
                                                             .color(pal.text_primary)
                                                             .size(13.0)
                                                             .strong(),
@@ -3733,7 +3733,7 @@ impl ZaloGuiApp {
                                                 if self.settings.liquid_glass && !self.glass_window_transparent && cfg!(target_os = "windows") {
                                                     ui.add_space(6.0);
                                                     ui.label(
-                                                        RichText::new("⚠ Khởi động lại ctdozlite để bật hiệu ứng kính (cửa sổ cần được tạo lại).")
+                                                        RichText::new("⚠ Hiệu ứng kính đang bị tắt bằng --no-glass / CTDOZLITE_NO_GLASS; mở lại app không kèm tùy chọn này để dùng.")
                                                             .color(pal.warning)
                                                             .size(12.2),
                                                     );
