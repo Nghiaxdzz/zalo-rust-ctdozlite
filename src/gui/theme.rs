@@ -36,6 +36,8 @@ pub(super) struct ThemePalette {
     pub(super) bubble_in_border: Color32,
     pub(super) bubble_in_text: Color32,
     pub(super) bubble_in_meta: Color32,
+    /// Liquid Glass surfaces: translucent fills, specular rims, softer/rounder chrome.
+    pub(super) glass: bool,
 }
 
 pub(crate) fn relative_luminance(c: Color32) -> f32 {
@@ -63,6 +65,35 @@ impl ThemePalette {
 
     pub(super) fn soft_stroke(&self, accent: Color32) -> Color32 {
         accent.gamma_multiply(if self.is_dark { 0.42 } else { 0.30 })
+    }
+
+    /// Turn the opaque palette into Liquid Glass: base surfaces become see-through over the
+    /// blurred desktop, raised surfaces (inputs, bubbles, cards) stay denser so they read as
+    /// floating panes, and borders become a thin specular rim. Text tokens are untouched.
+    pub(super) fn apply_liquid_glass(&mut self, opacity: f32) {
+        let base = opacity.clamp(0.2, 0.95);
+        let raised = (base + 0.22).min(0.96);
+        let hover = (base * 0.5).clamp(0.18, 0.6);
+        self.bg_app = self.bg_app.gamma_multiply(base);
+        self.bg_sidebar = self.bg_sidebar.gamma_multiply(base);
+        // Chat canvas sits on top of bg_app, so it only adds a faint extra layer.
+        self.bg_chat_canvas = self.bg_chat_canvas.gamma_multiply(base * 0.35);
+        self.bg_elevated = self.bg_elevated.gamma_multiply(raised);
+        self.bg_input = self.bg_input.gamma_multiply(raised);
+        self.bg_input_track = self.bg_input_track.gamma_multiply(raised);
+        self.code_bg = self.code_bg.gamma_multiply(raised);
+        self.bg_hover = self.bg_hover.gamma_multiply(hover.max(0.45));
+        self.bg_selected = self.bg_selected.gamma_multiply(raised);
+        self.bubble_in_bg = self.bubble_in_bg.gamma_multiply(raised);
+        self.bubble_out_bg = self.bubble_out_bg.gamma_multiply(raised);
+        if self.is_dark {
+            self.border = Color32::from_white_alpha(40);
+            self.bubble_in_border = Color32::from_white_alpha(46);
+        } else {
+            self.border = Color32::from_rgba_unmultiplied(120, 136, 160, 96);
+            self.bubble_in_border = Color32::from_rgba_unmultiplied(255, 255, 255, 210);
+        }
+        self.glass = true;
     }
 
     pub(super) fn stranger_fg(&self) -> Color32 {
@@ -106,6 +137,7 @@ impl ThemePalette {
             bubble_in_border: Color32::from_rgb(55, 61, 69),  // #373D45
             bubble_in_text: Color32::from_rgb(230, 233, 238), // #E6E9EE
             bubble_in_meta: Color32::from_rgb(150, 159, 174), // #969FAE (5.20:1)
+            glass: false,
         }
     }
 
@@ -142,6 +174,7 @@ impl ThemePalette {
             bubble_in_border: Color32::from_rgb(216, 224, 236), // #D8E0EC
             bubble_in_text: Color32::from_rgb(15, 23, 42),    // #0F172A
             bubble_in_meta: Color32::from_rgb(92, 100, 112),  // #5C6470 (5.98:1)
+            glass: false,
         }
     }
 
@@ -211,6 +244,27 @@ impl ThemePalette {
             spread: 0.0,
             color: Color32::from_black_alpha(if self.is_dark { 130 } else { 32 }),
         };
+        if self.glass {
+            // Liquid Glass chrome: pill-ish controls, large soft floating shadows.
+            let gr = Rounding::same(12.0);
+            visuals.widgets.noninteractive.rounding = gr;
+            visuals.widgets.inactive.rounding = gr;
+            visuals.widgets.hovered.rounding = gr;
+            visuals.widgets.active.rounding = gr;
+            visuals.widgets.open.rounding = gr;
+            visuals.menu_rounding = Rounding::same(16.0);
+            visuals.window_rounding = Rounding::same(18.0);
+            let shadow = egui::epaint::Shadow {
+                offset: Vec2::new(0.0, 10.0),
+                blur: 32.0,
+                spread: 0.0,
+                color: Color32::from_black_alpha(if self.is_dark { 110 } else { 40 }),
+            };
+            visuals.popup_shadow = shadow;
+            visuals.window_shadow = shadow;
+            // Modal/popup glass stays more solid so text over busy content remains legible.
+            visuals.window_fill = opaque_toward(self.bg_elevated, 0.9);
+        }
 
         style.spacing.item_spacing = Vec2::new(8.0, 6.0);
         style.spacing.button_padding = Vec2::new(10.0, 6.0);
@@ -433,6 +487,66 @@ impl ThemePalette {
             }
         }
     }
+}
+
+/// Raise a (premultiplied) translucent color to at least `min_alpha` coverage, keeping its hue.
+pub(super) fn opaque_toward(c: Color32, min_alpha: f32) -> Color32 {
+    let a = c.a() as f32 / 255.0;
+    if a <= 0.0 || a >= min_alpha {
+        return c;
+    }
+    let k = min_alpha / a;
+    let s = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgba_premultiplied(s(c.r()), s(c.g()), s(c.b()), s(c.a()))
+}
+
+/// Liquid Glass light play over the whole window: a bright specular edge along the top, a soft
+/// vertical sheen fading down, and a faint inner rim. Painted above panels, below popups.
+pub(super) fn paint_liquid_glass_sheen(ctx: &egui::Context, pal: &ThemePalette) {
+    let rect = ctx.screen_rect();
+    if rect.width() < 2.0 || rect.height() < 2.0 {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::PanelResizeLine,
+        egui::Id::new("liquid_glass_sheen"),
+    ));
+    let (top_a, edge_a, rim_a) = if pal.is_dark { (16u8, 70u8, 26u8) } else { (46u8, 200u8, 120u8) };
+
+    // Vertical sheen: white at the top fading to clear over ~180px.
+    let sheen_h = rect.height().min(180.0);
+    let mut mesh = egui::Mesh::default();
+    let top = Color32::from_white_alpha(top_a);
+    let clear = Color32::TRANSPARENT;
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(Pos2::new(rect.right(), rect.top() + sheen_h), clear);
+    mesh.colored_vertex(Pos2::new(rect.left(), rect.top() + sheen_h), clear);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+
+    // Specular top edge, brightest in the middle like light catching curved glass.
+    let y = rect.top() + 0.5;
+    let mut edge = egui::Mesh::default();
+    let hot = Color32::from_white_alpha(edge_a);
+    let mid_x = rect.center().x;
+    for (x, c) in [(rect.left(), clear), (mid_x, hot), (rect.right(), clear)] {
+        edge.colored_vertex(Pos2::new(x, y - 0.5), c);
+        edge.colored_vertex(Pos2::new(x, y + 0.75), c);
+    }
+    edge.add_triangle(0, 1, 2);
+    edge.add_triangle(1, 2, 3);
+    edge.add_triangle(2, 3, 4);
+    edge.add_triangle(3, 4, 5);
+    painter.add(egui::Shape::mesh(edge));
+
+    // Inner rim so the window edge reads as a glass slab rather than a cut-out.
+    painter.rect_stroke(
+        rect.shrink(0.5),
+        Rounding::same(8.0),
+        Stroke::new(1.0, Color32::from_white_alpha(rim_a)),
+    );
 }
 
 /// Animate a scalar `0.0..=1.0` smoothly when animations are enabled, or jump immediately when disabled.

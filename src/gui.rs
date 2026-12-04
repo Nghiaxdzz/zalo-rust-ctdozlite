@@ -216,6 +216,8 @@ mod win32_frameless {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetCurrentThreadId() -> u32;
+        fn GetModuleHandleW(lp_module_name: *const u16) -> usize;
+        fn GetProcAddress(h_module: usize, lp_proc_name: *const u8) -> usize;
     }
 
     #[link(name = "dwmapi")]
@@ -226,6 +228,92 @@ mod win32_frameless {
             pv_attribute: *const u32,
             cb_attribute: u32,
         ) -> i32;
+    }
+
+    // ----- Liquid Glass backdrop -------------------------------------------------------------
+    // The main window is frameless (no WS_CAPTION), where DWM system backdrops (Mica /
+    // DWMSBT_*) do not render. The undocumented-but-stable `SetWindowCompositionAttribute`
+    // accent policy works for borderless windows on Windows 10 1803+ and Windows 11.
+
+    const WCA_ACCENT_POLICY: u32 = 19;
+    const ACCENT_DISABLED: u32 = 0;
+    const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+    const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_WINDOW_CORNER_PREFERENCE_MAIN: u32 = 33;
+    const DWMWCP_ROUND_MAIN: u32 = 2;
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WinCompAttrData {
+        attrib: u32,
+        pv_data: *mut std::ffi::c_void,
+        cb_data: usize,
+    }
+
+    type SetWindowCompositionAttributeFn = unsafe extern "system" fn(usize, *mut WinCompAttrData) -> i32;
+
+    fn set_window_composition_attribute() -> Option<SetWindowCompositionAttributeFn> {
+        static PTR: OnceLock<usize> = OnceLock::new();
+        let ptr = *PTR.get_or_init(|| {
+            let module: Vec<u16> = "user32.dll\0".encode_utf16().collect();
+            // SAFETY: Null-terminated UTF-16 / ASCII names; user32 is always loaded in a GUI process.
+            unsafe {
+                let h = GetModuleHandleW(module.as_ptr());
+                if h == 0 {
+                    0
+                } else {
+                    GetProcAddress(h, b"SetWindowCompositionAttribute\0".as_ptr())
+                }
+            }
+        });
+        // SAFETY: Non-zero pointer resolved from user32 with the documented community signature.
+        (ptr != 0).then(|| unsafe { std::mem::transmute::<usize, SetWindowCompositionAttributeFn>(ptr) })
+    }
+
+    /// Material behind the translucent GL surface: 0 = none, 1 = blur, 2 = acrylic.
+    /// Returns `true` when the compositor accepted the accent policy.
+    pub(super) fn set_glass_backdrop(hwnd: usize, material: u8, dark: bool) -> bool {
+        if !is_valid_window(hwnd) {
+            return false;
+        }
+        let Some(set_wca) = set_window_composition_attribute() else {
+            return false;
+        };
+        let dark_flag: u32 = u32::from(dark);
+        let corner = DWMWCP_ROUND_MAIN;
+        // SAFETY: `hwnd` is valid; attributes are stack DWORDs with matching sizes.
+        unsafe {
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_flag, 4);
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_MAIN, &corner, 4);
+        }
+        let (state, tint) = match material {
+            1 => (ACCENT_ENABLE_BLURBEHIND, 0),
+            // Acrylic tint is AABBGGRR; a light alpha keeps the desktop visible through it.
+            2 if dark => (ACCENT_ENABLE_ACRYLICBLURBEHIND, 0x5A20_1A16),
+            2 => (ACCENT_ENABLE_ACRYLICBLURBEHIND, 0x4AFA_F7F5),
+            _ => (ACCENT_DISABLED, 0),
+        };
+        let mut policy = AccentPolicy {
+            accent_state: state,
+            accent_flags: if state == ACCENT_ENABLE_ACRYLICBLURBEHIND { 2 } else { 0 },
+            gradient_color: tint,
+            animation_id: 0,
+        };
+        let mut data = WinCompAttrData {
+            attrib: WCA_ACCENT_POLICY,
+            pv_data: (&mut policy as *mut AccentPolicy).cast(),
+            cb_data: std::mem::size_of::<AccentPolicy>(),
+        };
+        // SAFETY: `data` and `policy` live on the stack for the duration of this synchronous call.
+        unsafe { set_wca(hwnd, &mut data) != 0 }
     }
 
     #[link(name = "user32")]
@@ -1234,6 +1322,33 @@ fn settings_default_true() -> bool {
     true
 }
 
+fn settings_default_glass_style() -> String {
+    "blur".into()
+}
+
+fn settings_default_glass_opacity() -> f32 {
+    0.62
+}
+
+/// Liquid Glass needs a per-pixel-alpha window, which must be requested before the window
+/// exists. `main` asks this before building the viewport; toggling it later needs a restart.
+/// `--no-glass` / `CTDOZLITE_NO_GLASS=1` force it off (escape hatch for broken GL drivers).
+pub fn liquid_glass_startup_enabled() -> bool {
+    if !cfg!(target_os = "windows") {
+        return false;
+    }
+    if std::env::args().any(|a| a == "--no-glass")
+        || std::env::var("CTDOZLITE_NO_GLASS").is_ok_and(|v| v == "1")
+    {
+        return false;
+    }
+    std::fs::read_to_string("app_settings.json")
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("liquid_glass").and_then(|b| b.as_bool()))
+        .unwrap_or(true)
+}
+
 /// Rule lọc của 1 Chat Folder (WaveA3, Telegram-style).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -1325,6 +1440,15 @@ pub(crate) struct AppSettings {
     pub(crate) custom_accent_color: Option<String>,
     pub(crate) custom_bubble_out_bg: Option<String>,
     pub(crate) custom_bubble_in_bg: Option<String>,
+    /// Liquid Glass: translucent panels over a blurred desktop backdrop (Windows only).
+    #[serde(default = "settings_default_true")]
+    pub(crate) liquid_glass: bool,
+    /// Backdrop material: "blur" (clear frosted glass) | "acrylic" (tinted, grainy).
+    #[serde(default = "settings_default_glass_style")]
+    pub(crate) liquid_glass_style: String,
+    /// Panel opacity over the backdrop, `0.2..=0.95`.
+    #[serde(default = "settings_default_glass_opacity")]
+    pub(crate) liquid_glass_opacity: f32,
     enable_notifications: bool,
     play_notification_sound: bool,
     quick_messages_enabled: bool,
@@ -1422,6 +1546,9 @@ impl Default for AppSettings {
             custom_accent_color: None,
             custom_bubble_out_bg: None,
             custom_bubble_in_bg: None,
+            liquid_glass: true,
+            liquid_glass_style: settings_default_glass_style(),
+            liquid_glass_opacity: settings_default_glass_opacity(),
             enable_notifications: true,
             play_notification_sound: true,
             quick_messages_enabled: true,
@@ -1477,6 +1604,14 @@ impl AppSettings {
             1.0
         } else {
             self.animation_speed.clamp(0.5, 2.0)
+        }
+    }
+
+    pub(crate) fn normalized_glass_opacity(&self) -> f32 {
+        if !self.liquid_glass_opacity.is_finite() {
+            settings_default_glass_opacity()
+        } else {
+            self.liquid_glass_opacity.clamp(0.2, 0.95)
         }
     }
 
@@ -2163,6 +2298,11 @@ pub struct ZaloGuiApp {
     win_restore_rect: Option<WinRect>,
     #[cfg(target_os = "windows")]
     win_resize_drag: Option<WinResizeDrag>,
+    /// The OS window was created with per-pixel alpha (Liquid Glass possible this run).
+    glass_window_transparent: bool,
+    /// Last backdrop pushed to DWM: `(hwnd, material, dark)`; avoids per-frame Win32 calls.
+    #[cfg(target_os = "windows")]
+    glass_applied: Option<(usize, u8, bool)>,
     /// Persisted application lock configuration loaded from `app_lock.json`.
     pub(super) app_lock_config: crate::app_lock::AppLockConfig,
     /// Whether the lock screen gate currently hides workspace and login content.
@@ -2255,6 +2395,10 @@ impl ZaloGuiApp {
             loaded_settings.custom_bubble_out_bg.as_deref(),
             loaded_settings.custom_bubble_in_bg.as_deref(),
         );
+        let glass_window_transparent = liquid_glass_startup_enabled();
+        if glass_window_transparent && loaded_settings.liquid_glass {
+            initial_palette.apply_liquid_glass(loaded_settings.normalized_glass_opacity());
+        }
         initial_palette.apply_to_ctx_with_anim(
             &cc.egui_ctx,
             loaded_settings.animations_enabled,
@@ -2593,6 +2737,9 @@ impl ZaloGuiApp {
             win_restore_rect: None,
             #[cfg(target_os = "windows")]
             win_resize_drag: None,
+            glass_window_transparent,
+            #[cfg(target_os = "windows")]
+            glass_applied: None,
             app_lock_config,
             app_locked: start_locked,
             app_lock_ui: AppLockUiState {
@@ -3197,7 +3344,41 @@ impl ZaloGuiApp {
             self.settings.custom_bubble_out_bg.as_deref(),
             self.settings.custom_bubble_in_bg.as_deref(),
         );
+        if self.glass_active() {
+            pal.apply_liquid_glass(self.settings.normalized_glass_opacity());
+        }
         self.cached_palette = pal;
+    }
+
+    /// Liquid Glass is live: enabled in settings and the window has per-pixel alpha.
+    pub(super) fn glass_active(&self) -> bool {
+        self.glass_window_transparent && self.settings.liquid_glass
+    }
+
+    /// Push the blur/acrylic backdrop to the compositor when the wanted state changes.
+    fn sync_liquid_glass_backdrop(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            if !self.glass_window_transparent {
+                return;
+            }
+            let hwnd = self.resolve_windows_hwnd();
+            if hwnd == 0 {
+                return;
+            }
+            let material = if !self.settings.liquid_glass {
+                0
+            } else if self.settings.liquid_glass_style == "acrylic" {
+                2
+            } else {
+                1
+            };
+            let want = (hwnd, material, self.dark_mode);
+            if self.glass_applied != Some(want) {
+                let _ = win32_frameless::set_glass_backdrop(hwnd, material, self.dark_mode);
+                self.glass_applied = Some(want);
+            }
+        }
     }
 
     fn palette(&self) -> ThemePalette {
@@ -6288,9 +6469,25 @@ impl eframe::App for ZaloGuiApp {
         }
     }
 
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.glass_active() {
+            // Fully clear so the compositor's blur shows through wherever panels are translucent.
+            [0.0, 0.0, 0.0, 0.0]
+        } else if self.glass_window_transparent {
+            // Window has alpha but glass is off: stay opaque so the desktop never bleeds through.
+            let [r, g, b, _] = visuals.panel_fill.to_normalized_gamma_f32();
+            [r, g, b, 1.0]
+        } else {
+            egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.update_frame(ctx, frame);
         if !ctx.will_discard() && !self.is_parked_in_windows_tray() {
+            if self.glass_active() {
+                paint_liquid_glass_sheen(ctx, &self.palette());
+            }
             self.color_emoji.paint(ctx);
         }
     }
@@ -6327,6 +6524,7 @@ impl ZaloGuiApp {
         self.update_windows_close(ctx);
         if !self.is_parked_in_windows_tray() {
             self.ensure_windows_frameless_subclass(ctx);
+            self.sync_liquid_glass_backdrop();
         }
 
         #[cfg(not(windows))]

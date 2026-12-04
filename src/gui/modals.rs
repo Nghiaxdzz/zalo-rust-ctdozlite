@@ -3668,6 +3668,92 @@ impl ZaloGuiApp {
                                             });
                                             ui.add_space(16.0);
 
+                                            ui.label(RichText::new("Liquid Glass (giao diện kính trong suốt)").color(pal.text_primary).size(13.5).strong());
+                                            ui.add_space(6.0);
+                                            settings_card_frame(pal).show(ui, |ui| {
+                                                ui.set_min_width(card_w);
+                                                ui.set_max_width(card_w);
+                                                let mut glass_changed = false;
+                                                if !cfg!(target_os = "windows") {
+                                                    ui.label(
+                                                        RichText::new("Hiện chỉ hỗ trợ trên Windows 10/11.")
+                                                            .color(pal.text_muted)
+                                                            .size(12.2),
+                                                    );
+                                                    ui.add_space(6.0);
+                                                }
+                                                ui.horizontal_wrapped(|ui| {
+                                                    if ui.checkbox(
+                                                        &mut self.settings.liquid_glass,
+                                                        RichText::new("Bật hiệu ứng kính: nền làm mờ desktop phía sau, panel trong suốt, viền phản quang")
+                                                            .color(pal.text_primary)
+                                                            .size(13.0)
+                                                            .strong(),
+                                                    ).changed() {
+                                                        glass_changed = true;
+                                                    }
+                                                });
+                                                ui.add_space(8.0);
+                                                ui.add_enabled_ui(self.settings.liquid_glass, |ui| {
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.label(
+                                                            RichText::new("Chất liệu:")
+                                                                .color(pal.text_secondary)
+                                                                .size(12.2),
+                                                        );
+                                                        for (lbl, key) in [
+                                                            ("Kính trong (Blur)", "blur"),
+                                                            ("Acrylic (có hạt, ám màu)", "acrylic"),
+                                                        ] {
+                                                            let is_sel = self.settings.liquid_glass_style == key;
+                                                            if settings_pill_btn(ui, lbl, is_sel, pal).clicked() && !is_sel {
+                                                                self.settings.liquid_glass_style = key.to_string();
+                                                                glass_changed = true;
+                                                            }
+                                                        }
+                                                    });
+                                                    ui.add_space(6.0);
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.label(
+                                                            RichText::new("Độ đục của kính:")
+                                                                .color(pal.text_secondary)
+                                                                .size(12.2),
+                                                        );
+                                                        let mut pct = self.settings.normalized_glass_opacity() * 100.0;
+                                                        let slider = egui::Slider::new(&mut pct, 20.0_f32..=95.0_f32)
+                                                            .step_by(1.0)
+                                                            .fixed_decimals(0)
+                                                            .suffix("%");
+                                                        if ui.add(slider).changed() {
+                                                            self.settings.liquid_glass_opacity = (pct / 100.0).clamp(0.2, 0.95);
+                                                            glass_changed = true;
+                                                        }
+                                                    });
+                                                });
+                                                if self.settings.liquid_glass && !self.glass_window_transparent && cfg!(target_os = "windows") {
+                                                    ui.add_space(6.0);
+                                                    ui.label(
+                                                        RichText::new("⚠ Khởi động lại ctdozlite để bật hiệu ứng kính (cửa sổ cần được tạo lại).")
+                                                            .color(pal.warning)
+                                                            .size(12.2),
+                                                    );
+                                                }
+                                                if self.settings.liquid_glass_style == "acrylic" {
+                                                    ui.add_space(4.0);
+                                                    ui.label(
+                                                        RichText::new("Mẹo: Acrylic có thể hơi giật khi kéo/đổi kích thước cửa sổ trên Windows 11; Blur mượt hơn.")
+                                                            .color(pal.text_muted)
+                                                            .size(11.8),
+                                                    );
+                                                }
+                                                if glass_changed {
+                                                    self.theme_dirty = true;
+                                                    self.settings.save();
+                                                    ui.ctx().request_repaint();
+                                                }
+                                            });
+                                            ui.add_space(16.0);
+
                                             ui.label(RichText::new("Tùy biến màu sắc giao diện & Tin nhắn").color(pal.text_primary).size(13.5).strong());
                                             ui.add_space(6.0);
                                             settings_card_frame(pal).show(ui, |ui| {
