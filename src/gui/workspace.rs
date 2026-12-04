@@ -153,7 +153,17 @@ pub(crate) fn format_sidebar_time(ts_raw: i64, now_unix_secs: i64, fallback: &st
     };
     let dt = utc_dt.with_timezone(&chrono::Local);
     let now_dt = now_utc.with_timezone(&chrono::Local);
-    if dt.date_naive() == now_dt.date_naive() {
+    // Zalo PC relative labels: "Vài giây", "8 phút", "2 giờ", "3 ngày", then the date.
+    let age = now_unix_secs.saturating_sub(secs);
+    if (0..60).contains(&age) {
+        "Vài giây".to_string()
+    } else if (60..3_600).contains(&age) {
+        format!("{} phút", age / 60)
+    } else if (3_600..86_400).contains(&age) {
+        format!("{} giờ", age / 3_600)
+    } else if (86_400..7 * 86_400).contains(&age) {
+        format!("{} ngày", age / 86_400)
+    } else if dt.date_naive() == now_dt.date_naive() {
         format!("{:02}:{:02}", dt.hour(), dt.minute())
     } else if dt.year() == now_dt.year() {
         format!("{:02}/{:02}", dt.day(), dt.month())
@@ -1825,8 +1835,6 @@ impl ZaloGuiApp {
                                 let is_hidden_locked = is_hidden
                                     && self.is_thread_hidden_locked(&t.id, t.presentation.hidden)
                                     && !pin_query_matched;
-                                let last_outgoing =
-                                    t.messages.last().map(|m| m.is_outgoing).unwrap_or(false);
                                 let is_typing_in_t = !is_hidden_locked
                                     && self.settings.show_typing_indicator
                                     && self
@@ -1850,26 +1858,7 @@ impl ZaloGuiApp {
                                         "Chưa có tin nhắn".to_string()
                                     }
                                 } else {
-                                    let clean_prev = if last_outgoing
-                                        && (t.preview.trim() == "[Tin nhắn đã thu hồi]"
-                                            || t.preview.trim().starts_with("[Đã thu hồi]"))
-                                    {
-                                        "Tin nhắn đã được thu hồi"
-                                    } else if t.preview.starts_with("[Hình ảnh] ")
-                                        && [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
-                                            .iter()
-                                            .any(|ext| {
-                                                t.preview.to_ascii_lowercase().ends_with(ext)
-                                            }) {
-                                        "[Hình ảnh]"
-                                    } else {
-                                        t.preview.as_str()
-                                    };
-                                    if last_outgoing && !clean_prev.starts_with("Bạn:") {
-                                        format!("Bạn: {clean_prev}")
-                                    } else {
-                                        clean_prev.to_string()
-                                    }
+                                    t.sidebar_preview()
                                 };
                                 let unread_n = self.unread_counts.get(&t.id).copied().unwrap_or(0);
                                 let react_n =
@@ -6449,50 +6438,188 @@ impl ZaloGuiApp {
                                 }
                             });
                     }
-                    // 1b. Pinned Message Banner (hidden: parked until server sync is fully supported to avoid mock display)
-                    let pinned_msg_info: Option<(usize, String, String)> = None;
-
-                    let mut unpin_idx: Option<usize> = None;
-                    if let Some((pidx, psender, ptext)) = pinned_msg_info {
+                    // 1b. Zalo PC pin bar: "Tin nhắn · <sender>: <text>" with a "+N ghim" dropdown.
+                    // Groups use the server board (refreshed every 2 min); otherwise local pin flags.
+                    self.maybe_refresh_board_pins();
+                    let pin_items: Vec<(String, Vec<String>)> = {
+                        let thread = self.threads.get(self.selected_thread_index);
+                        let name_of = |uid: &str, msg: Option<&ChatMessage>| -> String {
+                            if uid == "0" || (!uid.is_empty() && uid == self.user_uin) {
+                                return "Bạn".to_string();
+                            }
+                            let Some(t) = thread else { return String::new() };
+                            if let Some(m) = msg {
+                                if m.is_outgoing {
+                                    return "Bạn".to_string();
+                                }
+                                if let Some(n) = t.resolve_sender_name(m) {
+                                    return n;
+                                }
+                            }
+                            self.group_members_map
+                                .get(&t.id)
+                                .unwrap_or(&t.presentation.members)
+                                .iter()
+                                .find(|mb| mb.id == uid && !mb.name.trim().is_empty())
+                                .map(|mb| mb.name.trim().to_string())
+                                .unwrap_or_default()
+                        };
+                        let find_msg = |ids: &[String]| -> Option<&ChatMessage> {
+                            thread.and_then(|t| {
+                                t.messages.iter().find(|m| {
+                                    ids.iter().any(|id| {
+                                        id == &m.id
+                                            || (!m.client_message_id.is_empty()
+                                                && id == &m.client_message_id)
+                                    })
+                                })
+                            })
+                        };
+                        let label = |who: String, body: &str| {
+                            let body = crate::chat::zalo_preview_label(&body.replace('\n', " "));
+                            if who.is_empty() { body } else { format!("{who}: {body}") }
+                        };
+                        match self.board_pins.get(&thread_id).filter(|v| !v.is_empty() && is_group) {
+                            Some(topics) => topics
+                                .iter()
+                                .map(|tp| {
+                                    let msg = find_msg(&tp.msg_ids);
+                                    let body = msg
+                                        .map(|m| if m.is_photo_sticker() { "Sticker".to_string() } else { m.text.clone() })
+                                        .filter(|b| !b.trim().is_empty())
+                                        .unwrap_or_else(|| tp.title.clone());
+                                    (label(name_of(&tp.sender_uid, msg), &body), tp.msg_ids.clone())
+                                })
+                                .collect(),
+                            None => thread
+                                .map(|t| {
+                                    t.messages
+                                        .iter()
+                                        .rev()
+                                        .filter(|m| m.is_pinned)
+                                        .map(|m| {
+                                            (label(name_of(&m.sender, Some(m)), &m.text), vec![m.id.clone()])
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                        }
+                    };
+                    let mut pin_jump: Option<Vec<String>> = None;
+                    if !pin_items.is_empty() {
+                        let extra = pin_items.len().saturating_sub(1);
+                        if extra == 0 {
+                            self.pin_bar_expanded = false;
+                        }
+                        let bar_w = ui.available_width();
                         egui::Frame::none()
                             .fill(pal.bg_elevated)
-                            .stroke(Stroke::new(1.0_f32, pal.primary.linear_multiply(0.4)))
-                            .inner_margin(Margin::symmetric(14.0, 7.0))
+                            .stroke(Stroke::new(1.0_f32, pal.border))
+                            .rounding(Rounding::same(8.0))
+                            .outer_margin(Margin { left: 8.0, right: 8.0, top: 6.0, bottom: 2.0 })
+                            .inner_margin(Margin::symmetric(12.0, 7.0))
                             .show(ui, |ui| {
+                                ui.set_width(bar_w - 40.0);
+                                let row = |ui: &mut egui::Ui, text: &str, first: bool| -> egui::Response {
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width().max(60.0), if first { 34.0 } else { 26.0 }),
+                                        Sense::click(),
+                                    );
+                                    if resp.hovered() {
+                                        ui.painter().rect_filled(rect.expand(2.0), Rounding::same(6.0), pal.bg_hover);
+                                    }
+                                    let icon_c = Pos2::new(rect.left() + 10.0, rect.center().y);
+                                    draw_icon_chat_nav(ui.painter(), icon_c, 15.0, pal.primary);
+                                    let text_x = rect.left() + 28.0;
+                                    let font = FontId::proportional(12.5);
+                                    let text = fit_text_to_width(ui, text, &font, (rect.right() - text_x - 4.0).max(20.0));
+                                    if first {
+                                        ui.painter().text(
+                                            Pos2::new(text_x, rect.top() + 2.0),
+                                            egui::Align2::LEFT_TOP,
+                                            "Tin nhắn",
+                                            FontId::proportional(12.5),
+                                            pal.text_primary,
+                                        );
+                                        ui.painter().text(
+                                            Pos2::new(text_x, rect.top() + 18.0),
+                                            egui::Align2::LEFT_TOP,
+                                            text,
+                                            font,
+                                            pal.text_secondary,
+                                        );
+                                    } else {
+                                        ui.painter().text(
+                                            Pos2::new(text_x, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            text,
+                                            font,
+                                            pal.text_secondary,
+                                        );
+                                    }
+                                    resp.on_hover_cursor(CursorIcon::PointingHand)
+                                        .on_hover_text("Bấm để xem tin nhắn đã ghim")
+                                };
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("{} Tin ghim:", lucide::PIN))
-                                            .size(12.5)
-                                            .color(pal.primary)
-                                            .strong(),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!("{psender}: {ptext}"))
-                                            .size(12.5)
-                                            .color(pal.text_primary),
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui
-                                            .small_button(format!("Bỏ ghim {}", lucide::X))
-                                            .on_hover_cursor(CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
-                                            unpin_idx = Some(pidx);
+                                    let toggle_w = if extra > 0 { 84.0 } else { 0.0 };
+                                    ui.allocate_ui(Vec2::new((ui.available_width() - toggle_w).max(60.0), 34.0), |ui| {
+                                        if row(ui, &pin_items[0].0, true).clicked() {
+                                            pin_jump = Some(pin_items[0].1.clone());
                                         }
                                     });
+                                    if extra > 0 {
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            let txt = format!(
+                                                "+{extra} ghim {}",
+                                                if self.pin_bar_expanded { lucide::CHEVRON_UP } else { lucide::CHEVRON_DOWN }
+                                            );
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(RichText::new(txt).size(12.0).color(pal.text_primary))
+                                                        .fill(pal.bg_input)
+                                                        .stroke(Stroke::new(1.0_f32, pal.border))
+                                                        .rounding(Rounding::same(6.0)),
+                                                )
+                                                .on_hover_cursor(CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
+                                                self.pin_bar_expanded = !self.pin_bar_expanded;
+                                            }
+                                        });
+                                    }
                                 });
+                                if self.pin_bar_expanded {
+                                    ui.add_space(4.0);
+                                    for (text, ids) in pin_items.iter().skip(1) {
+                                        if row(ui, text, false).clicked() {
+                                            pin_jump = Some(ids.clone());
+                                        }
+                                    }
+                                }
                             });
                     }
-                    if let Some(uidx) = unpin_idx {
-                        if let Some(real) = self
-                            .threads
-                            .get_mut(self.selected_thread_index)
-                            .and_then(|t| t.messages.get_mut(uidx))
-                        {
-                            real.is_pinned = false;
+                    if let Some(ids) = pin_jump {
+                        let reference = self.threads.get(self.selected_thread_index).and_then(|t| {
+                            ids.iter().find(|id| {
+                                crate::message_navigation::unique_reference_index(&t.messages, id).is_some()
+                            })
+                        }).cloned();
+                        match reference {
+                            Some(reference) => {
+                                self.pin_bar_expanded = false;
+                                self.filter_starred_only = false;
+                                self.quote_jump = Some(QuoteJump {
+                                    thread_id: thread_id.clone(),
+                                    reference,
+                                    highlight_until: std::time::Instant::now() + std::time::Duration::from_secs(3),
+                                    scroll_pending: true,
+                                });
+                                ctx.request_repaint();
+                            }
+                            None => self.show_toast(
+                                "Tin nhắn đã ghim chưa có trong lịch sử đã tải. Hãy tải thêm tin nhắn cũ rồi thử lại.",
+                            ),
                         }
-                        self.persist_threads_async();
-                        self.status_msg = "Đã bỏ ghim tin nhắn".into();
                     }
 
                     // 1c-0. GitHub Release Update Available Notification Banner
@@ -7333,14 +7460,16 @@ impl ZaloGuiApp {
                                                             .or_else(|| member_avatar_by_key.get(msg.sender.as_str()))
                                                             .map(|s| s.as_str())
                                                     };
-                                                    let display_sender_fallback = if is_group {
+                                                    let resolved_member_name = if is_group {
                                                         s_id.as_deref()
                                                             .and_then(|id| member_name_by_uid.get(id))
                                                             .map(|s| s.as_str())
-                                                            .unwrap_or(&thread_name)
+                                                            .filter(|n| !n.trim().is_empty())
                                                     } else {
-                                                        &thread_name
+                                                        None
                                                     };
+                                                    let display_sender_fallback =
+                                                        resolved_member_name.unwrap_or(&thread_name);
                                                     let quoted_target = msg.reply_to_id.as_deref().and_then(|rid| {
                                                         thread.messages.iter().find(|m| {
                                                             crate::message_navigation::message_matches_reference(
@@ -7357,6 +7486,7 @@ impl ZaloGuiApp {
                                                         is_latest_outgoing,
                                                         is_group,
                                                         display_sender_fallback,
+                                                        resolved_member_name.is_some(),
                                                         sender_ava_opt,
                                                         pal,
                                                         &self.sticker_textures,

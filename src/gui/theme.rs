@@ -108,13 +108,13 @@ impl ThemePalette {
         // Atom One Dark + WCAG 2.1 AA compliant contrast tokens (>= 4.5:1)
         Self {
             is_dark: true,
-            bg_app: Color32::from_rgb(34, 38, 43),          // #22262B
-            bg_sidebar: Color32::from_rgb(34, 38, 43),      // #22262B
-            bg_chat_canvas: Color32::from_rgb(29, 32, 37),  // #1D2025
+            bg_app: Color32::from_rgb(33, 37, 42),          // #21252A (Zalo PC dark)
+            bg_sidebar: Color32::from_rgb(33, 37, 42),      // #21252A
+            bg_chat_canvas: Color32::from_rgb(19, 25, 26),  // #13191A
             bg_elevated: Color32::from_rgb(40, 45, 51),     // #282D33
             bg_hover: Color32::from_rgb(46, 51, 58),        // #2E333A
             bg_selected: Color32::from_rgb(31, 52, 77),     // #1F344D
-            bg_input: Color32::from_rgb(26, 29, 34),        // #1A1D22 (darker than bg_elevated)
+            bg_input: Color32::from_rgb(19, 25, 26),        // #13191A (Zalo search/input well)
             bg_input_track: Color32::from_rgb(31, 35, 41),  // #1F2329 segmented track
             border: Color32::from_rgb(55, 61, 69),          // #373D45
             text_primary: Color32::from_rgb(230, 233, 238), // #E6E9EE
@@ -130,11 +130,11 @@ impl ThemePalette {
             code_bg: Color32::from_rgb(22, 25, 29),         // #16191D
             link_text: Color32::from_rgb(96, 165, 250),     // #60A5FA
             primary_fg: Color32::WHITE,
-            bubble_out_bg: Color32::from_rgb(31, 52, 77),     // #1F344D
+            bubble_out_bg: Color32::from_rgb(33, 55, 79),     // #21374F
             bubble_out_text: Color32::from_rgb(235, 240, 246), // #EBF0F6
             bubble_out_meta: Color32::from_rgb(157, 178, 204), // #9DB2CC (5.84:1)
-            bubble_in_bg: Color32::from_rgb(40, 45, 51),      // #282D33
-            bubble_in_border: Color32::from_rgb(55, 61, 69),  // #373D45
+            bubble_in_bg: Color32::from_rgb(40, 47, 50),      // #282F32
+            bubble_in_border: Color32::from_rgb(47, 54, 58),  // #2F363A
             bubble_in_text: Color32::from_rgb(230, 233, 238), // #E6E9EE
             bubble_in_meta: Color32::from_rgb(150, 159, 174), // #969FAE (5.20:1)
             glass: false,
@@ -275,7 +275,7 @@ impl ThemePalette {
         } else {
             0.0
         };
-        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(13.5));
+        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
         style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
         style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(11.5));
         style.visuals = visuals;
@@ -1098,6 +1098,7 @@ pub mod lucide {
     pub const CHEVRON_LEFT: &str = "\u{e06e}";
     pub const CHEVRON_RIGHT: &str = "\u{e06f}";
     pub const CHEVRON_DOWN: &str = "\u{e06d}";
+    pub const CHEVRON_UP: &str = "\u{e070}";
     pub const USER: &str = "\u{e19f}";
     pub const NEWSPAPER: &str = "\u{e124}";
     pub const QUOTE: &str = "\u{e239}";

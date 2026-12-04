@@ -2283,6 +2283,12 @@ pub struct ZaloGuiApp {
     /// (thread id, number of newest bubbles rendered) — see `CHAT_RENDER_STEP`.
     chat_render_window: (String, usize),
     quote_jump: Option<QuoteJump>,
+    /// Server-side pinned board topics per group thread (Zalo PC pin bar source).
+    board_pins: HashMap<String, Vec<crate::chat::BoardTopic>>,
+    /// Last pin-list request per thread, to throttle `RefreshBoardPins`.
+    board_pins_requested: HashMap<String, std::time::Instant>,
+    /// Pin bar dropdown ("+N ghim") open.
+    pin_bar_expanded: bool,
     /// Twemoji textures painted over emoji glyphs at the end of each frame.
     color_emoji: color_emoji::ColorEmoji,
     ime_active: bool,
@@ -2719,6 +2725,9 @@ impl ZaloGuiApp {
             event_tx: tx.clone(),
             chat_render_window: (String::new(), CHAT_RENDER_STEP),
             quote_jump: None,
+            board_pins: HashMap::new(),
+            board_pins_requested: HashMap::new(),
+            pin_bar_expanded: false,
             color_emoji: Default::default(),
             ime_active: false,
             ime_just_committed: false,
@@ -3638,12 +3647,33 @@ impl ZaloGuiApp {
         }
     }
 
-    /// Re-read the pinned board of the open thread, throttled.
+    /// Re-read the pinned board of the open *group* thread, at most every 2 minutes.
     ///
-    /// Parked for now: `friendboard/list` rejects the request shapes we can build (error 114), so
-    /// polling only produced a toast on every thread switch. The read-back will come from the
-    /// socket control events (`pin_message` / `unpin_topic`) instead.
-    fn maybe_refresh_board_pins(&mut self) {}
+    /// 1-1 stays parked: `friendboard/list` rejects the request shapes we can build (error 114).
+    /// Group boards (`/api/board/pin/list`, then `/api/board/list`) answer normally.
+    pub(super) fn maybe_refresh_board_pins(&mut self) {
+        let Some(t) = self.threads.get(self.selected_thread_index) else {
+            return;
+        };
+        if !t.is_group || !self.is_logged_in {
+            return;
+        }
+        let fresh = self
+            .board_pins_requested
+            .get(&t.id)
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(120));
+        if fresh {
+            return;
+        }
+        if let Some(tx) = WORKER_TX.get() {
+            let _ = tx.send(WorkerCmd::RefreshBoardPins {
+                thread_id: t.id.clone(),
+                is_group: true,
+            });
+            self.board_pins_requested
+                .insert(t.id.clone(), std::time::Instant::now());
+        }
+    }
 
     fn persist_threads_async(&self) {
         self.publish_known_threads();
@@ -6188,6 +6218,7 @@ impl ZaloGuiApp {
                         // Board read-back is parked (the list API rejects every shape we can build),
                         // so stay completely silent: a toast on each thread switch is unacceptable.
                     } else {
+                        self.board_pins.insert(thread_id.clone(), topics.clone());
                         // The server is authoritative: match each topic back to its bubble and drop
                         // stale local pin flags inside this thread.
                         let pinned_ids: Vec<String> =

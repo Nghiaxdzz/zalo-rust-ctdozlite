@@ -566,6 +566,16 @@ impl ChatMessage {
         changed
     }
 
+    /// Zalo "custom stickers" (stickers made from a photo) travel as photo messages whose CDN
+    /// URL is tagged `createby=TTN_Bot` (WebP). Zalo PC shows them as stickers: small, frameless,
+    /// and previewed as "Sticker".
+    pub fn is_photo_sticker(&self) -> bool {
+        [self.link_url.as_deref(), self.link_thumb.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(is_photo_sticker_url)
+    }
+
     /// Repair cached media metadata without changing captions or signed URL bytes.
     pub fn hydrate_media_metadata(&mut self) -> bool {
         if self.text == "[Tin nhắn đã thu hồi]" {
@@ -976,52 +986,67 @@ impl Thread {
         }
     }
 
+    /// Zalo PC style sidebar line: "Bạn: Sticker", "Duy Hưng: mua 9vây cá voi", plain text in
+    /// 1-1 chats. Media placeholders lose their brackets ("[Hình ảnh]" -> "Hình ảnh").
     pub fn sidebar_preview(&self) -> String {
-        let latest = self
-            .messages
-            .iter()
-            .max_by_key(|m| crate::clock::normalize_ts_ms(m.ts))
-            .filter(|m| {
-                crate::clock::normalize_ts_ms(m.ts)
-                    > crate::clock::normalize_ts_ms(self.presentation.last_message_ts)
-                    || self.presentation.last_sender.is_empty()
-            });
-        let (sender, outgoing) = latest
-            .map(|m| (m.sender.as_str(), m.is_outgoing))
-            .unwrap_or((
-                &self.presentation.last_sender,
-                self.presentation.last_outgoing,
-            ));
-        let sender = self
+        let raw = self.preview.replace('\n', " ");
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return String::new();
+        }
+        let latest = self.messages.last();
+        let outgoing = latest.map(|m| m.is_outgoing).unwrap_or(self.presentation.last_outgoing);
+        let body = if latest.is_some_and(ChatMessage::is_photo_sticker) {
+            "Sticker".to_string()
+        } else {
+            zalo_preview_label(raw)
+        };
+        if outgoing {
+            if body.starts_with("Bạn: ") {
+                return body;
+            }
+            if body == "Tin nhắn đã thu hồi" {
+                return "Bạn đã thu hồi một tin nhắn".to_string();
+            }
+            return format!("Bạn: {body}");
+        }
+        if !self.is_group {
+            return body;
+        }
+        match latest.and_then(|m| self.resolve_sender_name(m)) {
+            Some(name) if !body.starts_with(&format!("{name}: ")) => format!("{name}: {body}"),
+            _ => body,
+        }
+    }
+
+    /// Human name of a group message's sender: the message's own name, the member roster,
+    /// or another message from the same UID that carried a display name.
+    pub fn resolve_sender_name(&self, msg: &ChatMessage) -> Option<String> {
+        let is_name = |s: &str| {
+            let s = s.trim();
+            !s.is_empty() && s != "Tôi" && !s.bytes().all(|b| b.is_ascii_digit())
+        };
+        if is_name(&msg.sender) {
+            return Some(msg.sender.trim().to_string());
+        }
+        let uid = sidebar_sender_id(msg).unwrap_or_else(|| msg.sender.trim().to_string());
+        if uid.is_empty() {
+            return None;
+        }
+        if let Some(member) = self
             .presentation
             .members
             .iter()
-            .find(|member| member.id == sender && !member.name.trim().is_empty())
-            .map(|member| member.name.as_str())
-            .unwrap_or(sender);
-        let text = self.preview.replace('\n', " ");
-        if text.is_empty() {
-            return text;
-        }
-        if outgoing {
-            if text.starts_with("Bạn: ") {
-                text
-            } else {
-                format!("Bạn: {text}")
-            }
-        } else if self.is_group
-            && !sender.trim().is_empty()
-            && !sender.trim().chars().all(|c| c.is_ascii_digit())
+            .find(|m| m.id == uid && is_name(&m.name))
         {
-            let prefix = format!("{}: ", sender.trim());
-            if text.starts_with(&prefix) {
-                text
-            } else {
-                format!("{prefix}{text}")
-            }
-        } else {
-            text
+            return Some(member.name.trim().to_string());
         }
+        self.messages
+            .iter()
+            .rev()
+            .filter(|m| !m.is_outgoing && is_name(&m.sender))
+            .find(|m| sidebar_sender_id(m).as_deref() == Some(uid.as_str()))
+            .map(|m| m.sender.trim().to_string())
     }
 
     pub fn sidebar_activity_ts(&self) -> i64 {
@@ -8077,6 +8102,36 @@ fn extract_sticker_info(v: &Value) -> Option<(u64, u64, u32)> {
 }
 
 /// Check whether `url` points to an image asset (Zalo photo CDN, local photo, or direct image URL, #72).
+/// Zalo PC wording for preview placeholders ("[Nhãn dán]" -> "Sticker", "[Hình ảnh] a.jpg" -> "Hình ảnh").
+pub fn zalo_preview_label(raw: &str) -> String {
+    let t = raw.trim();
+    if t.starts_with("[Hình ảnh] ") {
+        let rest = t["[Hình ảnh] ".len()..].to_ascii_lowercase();
+        if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"].iter().any(|e| rest.ends_with(e)) {
+            return "Hình ảnh".to_string();
+        }
+    }
+    match t {
+        "[Hình ảnh]" | "[Photo]" => "Hình ảnh",
+        "[Nhãn dán]" | "[Sticker]" => "Sticker",
+        "[Video]" => "Video",
+        "[GIF]" => "GIF",
+        "[Tập tin]" => "File",
+        "[Tin nhắn thoại]" => "Tin nhắn thoại",
+        "[Vị trí]" => "Vị trí",
+        "[Danh thiếp]" => "Danh thiếp",
+        "[Chia sẻ]" => "Chia sẻ",
+        "[Tin nhắn đã thu hồi]" => "Tin nhắn đã thu hồi",
+        _ => t,
+    }
+    .to_string()
+}
+
+/// CDN URL of a Zalo custom sticker generated from a photo (see `ChatMessage::is_photo_sticker`).
+pub fn is_photo_sticker_url(url: &str) -> bool {
+    url.to_ascii_lowercase().contains("createby=ttn_bot")
+}
+
 pub fn is_zalo_photo_cdn_url(url: &str) -> bool {
     let u = url.trim().to_ascii_lowercase();
     if (!u.starts_with("http://") && !u.starts_with("https://") && !u.starts_with("local://"))
@@ -10915,6 +10970,10 @@ pub async fn unpin_message(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BoardTopic {
     pub id: String,
+    /// Preview text Zalo stores with the pin (`params.title`).
+    pub title: String,
+    /// Sender of the pinned message (`params.senderUid`, `"0"` = me).
+    pub sender_uid: String,
     /// Message ids from `topic.params` (`global_msg_id` / `client_msg_id`), used to match the
     /// pinned message back to a loaded bubble.
     pub msg_ids: Vec<String>,
@@ -10972,14 +11031,32 @@ pub fn parse_board_topics(resp: &Value) -> Vec<BoardTopic> {
             continue;
         }
         let mut msg_ids: Vec<String> = Vec::new();
+        let mut title = String::new();
+        let mut sender_uid = String::new();
         if let Some(params) = item.get("params") {
             let params = match params {
                 Value::String(txt) => serde_json::from_str::<Value>(txt).unwrap_or(Value::Null),
                 other => other.clone(),
             };
             collect_msg_ids(&params, &mut msg_ids);
+            title = params
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            sender_uid = match params.get("senderUid") {
+                Some(Value::String(v)) => v.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
         }
-        out.push(BoardTopic { id, msg_ids });
+        out.push(BoardTopic {
+            id,
+            title,
+            sender_uid,
+            msg_ids,
+        });
     }
     out
 }

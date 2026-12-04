@@ -962,21 +962,6 @@ pub(super) fn extract_message_link_view(msg: &ChatMessage) -> Option<(String, St
     Some((caption, url.to_string(), domain))
 }
 
-/// Convert days since 1970-01-01 into `(year, month, day)` (Howard Hinnant's algorithm).
-pub(super) fn civil_from_days(days: i64) -> (i32, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u32;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
-    (year, m, d)
-}
-
 /// Normalize a millisecond or second timestamp to milliseconds (`> 0`).
 pub(super) fn normalize_ts_ms(ts: i64) -> i64 {
     if ts <= 0 {
@@ -996,10 +981,7 @@ pub(super) fn should_show_time_divider(prev: Option<&ChatMessage>, curr: &ChatMe
     let prev_ms = normalize_ts_ms(prev.ts);
     let curr_ms = normalize_ts_ms(curr.ts);
     if prev_ms > 0 && curr_ms > 0 {
-        let tz_offset_sec = 7 * 3600; // UTC+7 (Vietnam)
-        let prev_day = (prev_ms / 1000 + tz_offset_sec) / 86_400;
-        let curr_day = (curr_ms / 1000 + tz_offset_sec) / 86_400;
-        if prev_day != curr_day {
+        if crate::clock::local_day(prev_ms) != crate::clock::local_day(curr_ms) {
             return true;
         }
         return (curr_ms - prev_ms).abs() >= 30 * 60 * 1000;
@@ -1014,26 +996,21 @@ pub(super) fn format_time_divider_label(msg: &ChatMessage) -> String {
         return if msg.time.is_empty() {
             "Cuộc trò chuyện".to_string()
         } else {
-            format!("Hôm nay • {}", msg.time)
+            format!("{} Hôm nay", msg.time)
         };
     }
-    let tz_offset_sec = 7 * 3600;
-    let local_sec = ts_ms / 1000 + tz_offset_sec;
-    let msg_day = local_sec.div_euclid(86_400);
-    let sec_of_day = local_sec.rem_euclid(86_400);
-    let hh = sec_of_day / 3600;
-    let mm = (sec_of_day % 3600) / 60;
-
-    let now_sec = (crate::login::unix_now() as i64) + tz_offset_sec;
-    let today_day = now_sec.div_euclid(86_400);
-    let (y, m, d) = civil_from_days(msg_day);
-
+    let Some(dt) = crate::clock::local_datetime(ts_ms) else {
+        return msg.time.clone();
+    };
+    let hm = dt.format("%H:%M");
+    let msg_day = crate::clock::local_day(ts_ms).unwrap_or_default();
+    let today_day = crate::clock::local_day(chrono::Local::now().timestamp_millis()).unwrap_or_default();
     if msg_day == today_day {
-        format!("Hôm nay • {hh:02}:{mm:02}")
+        format!("{hm} Hôm nay")
     } else if msg_day == today_day - 1 {
-        format!("Hôm qua • {hh:02}:{mm:02}")
+        format!("{hm} Hôm qua")
     } else {
-        format!("{d:02}/{m:02}/{y}")
+        format!("{hm} {}", dt.format("%d/%m/%Y"))
     }
 }
 
@@ -2283,16 +2260,18 @@ pub(super) fn render_message_body(
                     }
                 } else {
                     let src = media_source_size(msg, Some([tw, th])).unwrap_or(Vec2::splat(1.0));
-                    let disp = photo_display_size(src, max_text_width);
+                    let disp = message_photo_display_size(msg, src, max_text_width);
+                    let photo_sticker = msg.is_photo_sticker();
                     let img = egui::Image::new(tex)
                         .fit_to_exact_size(disp)
                         .maintain_aspect_ratio(false)
-                        .rounding(Rounding::same(12.0))
+                        .rounding(Rounding::same(if photo_sticker { 0.0 } else { 12.0 }))
                         .sense(Sense::click());
                     let resp = ui
                         .add(img)
                         .on_hover_cursor(CursorIcon::PointingHand)
                         .on_hover_text("Bấm để xem ảnh phóng to trong ứng dụng");
+                    if !photo_sticker || resp.hovered() {
                     ui.painter().rect_stroke(
                         resp.rect,
                         Rounding::same(12.0),
@@ -2305,6 +2284,7 @@ pub(super) fn render_message_body(
                             },
                         ),
                     );
+                    }
                     // Pointer-in-rect rather than `hovered()`: the save button on top steals
                     // hover, and the dimmed overlay should not flicker off under it.
                     if ui.rect_contains_pointer(resp.rect) {
@@ -2348,7 +2328,7 @@ pub(super) fn render_message_body(
                 let exhausted = crate::gui::is_sticker_fetch_exhausted(failed_stickers, &key);
                 let retrying = !exhausted && failed_stickers.contains_key(&key);
                 let disp = media_source_size(msg, None)
-                    .map(|src| photo_display_size(src, max_text_width))
+                    .map(|src| message_photo_display_size(msg, src, max_text_width))
                     .unwrap_or_else(|| Vec2::new(photo_placeholder_width(max_text_width), 150.0));
                 let (rect, resp) = ui.allocate_exact_size(disp, Sense::click());
                 let is_hover = resp.hovered();
@@ -4556,6 +4536,17 @@ pub(crate) fn album_run_lengths(msgs: &[&ChatMessage]) -> Vec<usize> {
     out
 }
 
+/// Display size for a single photo message: photo-stickers get Zalo's sticker box (130 pt),
+/// everything else the normal photo sizing.
+pub fn message_photo_display_size(msg: &ChatMessage, src: Vec2, max_text_width: f32) -> Vec2 {
+    if msg.is_photo_sticker() {
+        let side = 130.0_f32.min(max_text_width.max(48.0));
+        let scale = (side / src.x.max(1.0)).min(side / src.y.max(1.0));
+        return Vec2::new((src.x * scale).ceil(), (src.y * scale).ceil());
+    }
+    photo_display_size(src, max_text_width)
+}
+
 /// On-screen size of a single photo whose source is `src` pixels: at most 360 pt wide (never
 /// past the text area) and 340 pt tall, never upscaled, with floors so small images stay easy
 /// to click.
@@ -4962,6 +4953,7 @@ pub(super) fn render_chat_bubble(
     is_latest_outgoing: bool,
     is_group: bool,
     thread_name: &str,
+    sender_name_resolved: bool,
     sender_avatar: Option<&str>,
     pal: &ThemePalette,
     sticker_textures: &HashMap<String, TextureHandle>,
@@ -5073,7 +5065,8 @@ pub(super) fn render_chat_bubble(
     let sender_is_name = !msg.sender.is_empty()
         && msg.sender != "0"
         && !msg.sender.chars().all(|c| c.is_ascii_digit());
-    let show_group_sender = !msg.is_outgoing && !prev_same_sender && is_group && sender_is_name;
+    let sender_resolved = sender_is_name || (is_group && sender_name_resolved);
+    let show_group_sender = !msg.is_outgoing && !prev_same_sender && is_group && sender_resolved;
 
     // Pre-measure exact content width for both outgoing and incoming bubbles so every bubble,
     // photo, and call card hugs its content tightly without horizontal overflow or inner/outer frame mismatch.
@@ -5104,10 +5097,10 @@ pub(super) fn render_chat_bubble(
                 max_text_width.min(260.0).max(110.0_f32.min(max_text_width))
             } else {
                 let src = media_source_size(msg, Some([tw, th])).unwrap_or(Vec2::splat(1.0));
-                photo_display_size(src, max_text_width).x
+                message_photo_display_size(msg, src, max_text_width).x
             }
         } else if let Some(src) = media_source_size(msg, None) {
-            photo_display_size(src, max_text_width).x
+            message_photo_display_size(msg, src, max_text_width).x
         } else {
             photo_placeholder_width(max_text_width)
         };
@@ -5279,7 +5272,8 @@ pub(super) fn render_chat_bubble(
         let sender_w = if show_group_sender {
             ui.fonts(|f| {
                 f.layout_no_wrap(
-                    truncate_chars(&msg.sender, 22).into_owned(),
+                    truncate_chars(if sender_is_name { &msg.sender } else { thread_name }, 28)
+                        .into_owned(),
                     FontId::proportional(12.0),
                     Color32::WHITE,
                 )
@@ -5366,7 +5360,7 @@ pub(super) fn render_chat_bubble(
                 } else {
                     Stroke::NONE
                 };
-                let rounding = Rounding::same(12.0);
+                let rounding = Rounding::same(8.0);
 
                 let mut card_action = None;
                 let mut quote_action = None;
@@ -5529,7 +5523,6 @@ pub(super) fn render_chat_bubble(
             } else {
                 thread_name
             };
-            let sender_accent = avatar_color_for(display_sender, false);
 
             // Sender Avatar (only on first message of a consecutive group)
             if !prev_same_sender {
@@ -5577,7 +5570,7 @@ pub(super) fn render_chat_bubble(
             } else {
                 Stroke::new(1.0_f32, pal.bubble_in_border)
             };
-            let rounding = Rounding::same(12.0);
+            let rounding = Rounding::same(8.0);
 
             ui.vertical(|ui| {
                 ui.set_max_width(total_bubble_w);
@@ -5599,10 +5592,9 @@ pub(super) fn render_chat_bubble(
                                 let sender_resp = ui
                                     .add(
                                         egui::Label::new(
-                                            RichText::new(truncate_chars(display_sender, 22))
-                                                .color(sender_accent)
-                                                .size(12.0)
-                                                .strong(),
+                                            RichText::new(truncate_chars(display_sender, 28))
+                                                .color(pal.text_muted)
+                                                .size(12.0),
                                         )
                                         .sense(Sense::click()),
                                     )
