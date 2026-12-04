@@ -1,17 +1,25 @@
-# ctdozlite
+# Zalo Rust
+
+> **Zalo Rust là bản fork của [ctdozlite](https://github.com/ctdoteam1110/ctdozlite)** do **ctdoteam1110** phát triển (TIPC1110 & Đỗ Thành · [thanhdo1110](https://github.com/thanhdo1110)).
+> Toàn bộ nền tảng giao thức, đồng bộ, gọi thoại/video và giao diện gốc là công sức của nhóm tác giả ctdozlite. Bản fork chỉ thêm:
+> giao diện **Liquid Glass** (Windows, bật/tắt bằng nút ✨ hoặc `Ctrl+Shift+G`), giao diện đồng bộ hơn với Zalo PC (tên người gửi trong nhóm, danh sách chat, thanh tin ghim) và sửa hiển thị sticker tự tạo.
+> Tên tệp chạy, thư mục dữ liệu và lệnh CLI vẫn là `ctdozlite` để giữ tương thích. Mọi tuyên bố miễn trừ trách nhiệm & ghi công bên dưới của dự án gốc vẫn áp dụng; dự án **không liên kết với VNG / Zalo**.
+>
+> Bản phát hành của fork: [github.com/Nghiaxdzz/ctdozlite/releases](https://github.com/Nghiaxdzz/ctdozlite/releases)
+
 
 **[Tiếng Việt](README.md)** · **[English](docs/i18n/README_EN.md)** · **[한국어](docs/i18n/README_KO.md)** · **[日本語](docs/i18n/README_JA.md)** · **[简体中文](docs/i18n/README_ZH.md)**
 
 [![Website](https://img.shields.io/badge/website-ctdozlite.ctdo.net-0068FF.svg)](https://ctdozlite.ctdo.net/)
-[![Release](https://img.shields.io/github/v/release/ctdoteam1110/ctdozlite?label=release)](https://github.com/ctdoteam1110/ctdozlite/releases)
+[![Release](https://img.shields.io/github/v/release/Nghiaxdzz/ctdozlite?label=release)](https://github.com/Nghiaxdzz/ctdozlite/releases)
 [![CI & Release](https://github.com/ctdoteam1110/ctdozlite/actions/workflows/ci-release.yml/badge.svg)](https://github.com/ctdoteam1110/ctdozlite/actions/workflows/ci-release.yml)
 [![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](https://github.com/ctdoteam1110/ctdozlite/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](https://github.com/Nghiaxdzz/ctdozlite/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
 Client Zalo Desktop thuần **Rust** (`eframe`/`egui` + `ratatui`), kết nối trực tiếp API & WebSocket của Zalo Web/PC — **không Electron, không Chromium, không Node.js**.
 
-- **Tải nhanh:** [Website](https://ctdozlite.ctdo.net/) · [GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases) · [Hướng dẫn cài đặt](docs/CAI_DAT.md)
+- **Tải nhanh:** [Website](https://ctdozlite.ctdo.net/) · [GitHub Releases](https://github.com/Nghiaxdzz/ctdozlite/releases) · [Hướng dẫn cài đặt](docs/CAI_DAT.md)
 - **Tra cứu trước khi mở Issue:** [Tính năng & giới hạn](docs/TINH_NANG.md) · [Lỗi đã biết](docs/DA_BIET.md) · [Xử lý sự cố](docs/KHAC_PHUC_SU_CO.md)
 
 ![Cảnh báo miễn trừ trách nhiệm & sở hữu trí tuệ](docs/assets/warning-vi.svg)
@@ -54,7 +62,7 @@ Xem thay đổi và giới hạn còn lại trong [Changelog v0.1.5](CHANGELOG.m
 
 ## 📥 Cài đặt & Sử dụng nhanh
 
-Tải gói dựng sẵn mới nhất tại **[GitHub Releases](https://github.com/ctdoteam1110/ctdozlite/releases)** (xem kiểm tra SHA-256 chi tiết ở [`docs/CAI_DAT.md`](docs/CAI_DAT.md)):
+Tải gói dựng sẵn mới nhất tại **[GitHub Releases](https://github.com/Nghiaxdzz/ctdozlite/releases)** (xem kiểm tra SHA-256 chi tiết ở [`docs/CAI_DAT.md`](docs/CAI_DAT.md)):
 
 | Hệ điều hành | Gói phát hành | Cách dùng |
 | :--- | :--- | :--- |

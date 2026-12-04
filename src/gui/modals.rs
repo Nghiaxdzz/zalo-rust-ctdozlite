@@ -799,7 +799,7 @@ impl ZaloGuiApp {
             {
                 close_popup = true;
             } else {
-                const POPUP_TITLE: &str = "ctdozlite — Tin nhắn mới";
+                const POPUP_TITLE: &str = "Zalo Rust — Tin nhắn mới";
                 ctx.request_repaint_after(Duration::from_millis(40));
                 let popup_w = 376.0_f32;
                 // Fits header + one-line name + two-line preview + quick reply; the preview is
@@ -870,7 +870,7 @@ impl ZaloGuiApp {
                                     ui.painter().circle_filled(dr.center(), 4.0, pal.primary);
                                 }
                                 ui.label(
-                                    RichText::new("ctdozlite · Tin nhắn mới")
+                                    RichText::new(format!("{} · Tin nhắn mới", crate::gui::APP_DISPLAY_NAME))
                                         .size(11.5)
                                         .color(pal.text_secondary)
                                         .strong(),
@@ -4744,7 +4744,7 @@ impl ZaloGuiApp {
                                                         ui.vertical(|ui| {
                                                             ui.horizontal(|ui| {
                                                                 ui.label(
-                                                                    RichText::new("ctdozlite")
+                                                                    RichText::new(crate::gui::APP_DISPLAY_NAME)
                                                                         .size(15.0)
                                                                         .color(pal.text_primary)
                                                                         .strong(),
@@ -4769,6 +4769,14 @@ impl ZaloGuiApp {
                                                                         );
                                                                     });
                                                             });
+                                                            ui.add_space(2.0);
+                                                            ui.hyperlink_to(
+                                                                RichText::new(crate::gui::UPSTREAM_CREDIT)
+                                                                    .size(11.5)
+                                                                    .color(pal.text_muted),
+                                                                crate::gui::UPSTREAM_URL,
+                                                            )
+                                                            .on_hover_text("Mở dự án gốc ctdozlite trên GitHub");
                                                             ui.add_space(2.0);
                                                             let sub_txt = if self.update_checking {
                                                                 "Đang kiểm tra bản cập nhật mới…"

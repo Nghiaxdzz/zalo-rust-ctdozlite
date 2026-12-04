@@ -1,12 +1,12 @@
-#define MyAppName "ctdozlite"
+#define MyAppName "Zalo Rust"
 ; Sentinel default: CI injects the real version from Cargo.toml at build time via
 ;   iscc /DMyAppVersion=<version> packaging/windows/installer.iss
 ; A local build without that flag intentionally gets 0.0.0 instead of a stale version.
 #ifndef MyAppVersion
 #define MyAppVersion "0.0.0"
 #endif
-#define MyAppPublisher "ctdoteam1110"
-#define MyAppURL "https://github.com/ctdoteam1110/ctdozlite"
+#define MyAppPublisher "Nghiaxdzz (fork of ctdozlite by ctdoteam1110)"
+#define MyAppURL "https://github.com/Nghiaxdzz/ctdozlite"
 #define MyAppExeName "ctdozlite.exe"
 
 [Setup]
@@ -33,11 +33,11 @@ SolidCompression=no
 SignedUninstaller=no
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
-VersionInfoDescription=ctdozlite Native Desktop Client Installer
+VersionInfoDescription=Zalo Rust Installer (based on ctdozlite by ctdoteam1110)
 VersionInfoTextVersion={#MyAppVersion}
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}.0
-VersionInfoCopyright=Copyright (C) 2026 ctdoteam1110 (MIT OR Apache-2.0)
+VersionInfoCopyright=Copyright (C) 2026 ctdoteam1110 (ctdozlite); fork Nghiaxdzz (MIT OR Apache-2.0)
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

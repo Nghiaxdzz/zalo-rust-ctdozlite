@@ -538,7 +538,7 @@ mod win32_frameless {
         }
 
         // Prefer exact main window title lookup before falling back to active/size heuristics.
-        let by_title = find_thread_window_by_title("ctdozlite");
+        let by_title = find_thread_window_by_title(super::APP_DISPLAY_NAME);
         if by_title != 0 {
             return by_title;
         }
@@ -1329,6 +1329,14 @@ fn settings_default_glass_style() -> String {
 fn settings_default_glass_opacity() -> f32 {
     0.62
 }
+
+/// Product name shown to users. This fork renames ctdozlite; internal ids (binary, data folder,
+/// keyring service, lock files) stay `ctdozlite` so existing installs keep their data and login.
+pub const APP_DISPLAY_NAME: &str = "Zalo Rust";
+/// Credit line for the original project this app is built on.
+pub const UPSTREAM_CREDIT: &str =
+    "Dựa trên ctdozlite của ctdoteam1110 (TIPC1110 & Đỗ Thành · thanhdo1110)";
+pub const UPSTREAM_URL: &str = "https://github.com/ctdoteam1110/ctdozlite";
 
 /// Liquid Glass needs a per-pixel-alpha window, which must be requested before the window
 /// exists. On Windows the window always gets alpha so the effect can be switched on and off live
@@ -4054,9 +4062,9 @@ impl ZaloGuiApp {
         }
         let total_unread: usize = self.unread_counts.values().sum();
         let title = if total_unread > 0 {
-            format!("({total_unread}) ctdozlite")
+            format!("({total_unread}) {APP_DISPLAY_NAME}")
         } else {
-            "ctdozlite".to_string()
+            APP_DISPLAY_NAME.to_string()
         };
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
@@ -4612,9 +4620,9 @@ impl ZaloGuiApp {
                         if notify || (parked && unread_changed) {
                             let total_unread: usize = self.unread_counts.values().sum();
                             let title = if total_unread > 0 {
-                                format!("({total_unread}) ctdozlite")
+                                format!("({total_unread}) {APP_DISPLAY_NAME}")
                             } else {
-                                "ctdozlite".to_string()
+                                APP_DISPLAY_NAME.to_string()
                             };
                             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
                         }
@@ -7252,7 +7260,7 @@ impl ZaloGuiApp {
 
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("ctdozlite")
+                        RichText::new(APP_DISPLAY_NAME)
                             .color(pal.text_primary)
                             .size(13.5)
                             .strong(),

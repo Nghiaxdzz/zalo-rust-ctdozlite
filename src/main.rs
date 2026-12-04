@@ -30,7 +30,12 @@ fn run_async<F: std::future::Future<Output = Result<()>>>(fut: F) -> Result<()> 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("ctdozlite v{}", env!("CARGO_PKG_VERSION"));
+        println!(
+            "{} v{} ({})",
+            gui::APP_DISPLAY_NAME,
+            env!("CARGO_PKG_VERSION"),
+            gui::UPSTREAM_CREDIT
+        );
         return Ok(());
     }
     if args.iter().any(|a| a == "--check-update") {
@@ -370,7 +375,7 @@ fn main() -> Result<()> {
     // Open the native GUI window IMMEDIATELY without blocking on network requests!
     // Background worker in `gui.rs` handles `get_server_info`, `get_friends`, and `poll_new_messages`.
     if launch_gui {
-        println!("🚀 Đang khởi chạy giao diện đồ họa ctdozlite (egui)…");
+        println!("🚀 Đang khởi chạy giao diện đồ họa Zalo Rust (egui)…");
         #[cfg(target_os = "windows")]
         if dev_mode {
             #[link(name = "kernel32")]
@@ -386,7 +391,7 @@ fn main() -> Result<()> {
             .with_decorations(false)
             .with_inner_size([1020.0, 700.0])
             .with_min_inner_size([480.0, 360.0])
-            .with_title("ctdozlite")
+            .with_title(gui::APP_DISPLAY_NAME)
             .with_transparent(gui::liquid_glass_startup_enabled());
         if let Some(icon) = gui::load_app_icon() {
             viewport = viewport.with_icon(std::sync::Arc::new(icon));

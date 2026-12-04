@@ -5,6 +5,27 @@ Xem thêm quy ước tại [ADR 0003 — Chính sách Changelog & Release Notes]
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-04
+
+Bản đầu tiên mang tên **Zalo Rust**: fork của [ctdozlite](https://github.com/ctdoteam1110/ctdozlite) do ctdoteam1110 (TIPC1110 & Đỗ Thành) phát triển. Cảm ơn nhóm tác giả gốc vì toàn bộ nền tảng của ứng dụng.
+
+### Thêm
+
+- Giao diện **Liquid Glass** trên Windows: nền làm mờ desktop (Blur hoặc Acrylic), panel trong suốt, viền phản quang. Bật/tắt tức thì bằng nút ✨ trên thanh tiêu đề, `Ctrl+Shift+G` hoặc Cài đặt → Giao diện; chỉnh được độ đục. `--no-glass` / `CTDOZLITE_NO_GLASS=1` tắt hẳn.
+- Thanh tin ghim kiểu Zalo PC phía trên khung chat ("Tin nhắn … +N ghim"), lấy ghim của nhóm từ server; bấm để nhảy tới tin.
+- Trang Giới thiệu ghi công dự án gốc ctdozlite.
+
+### Thay đổi
+
+- Đổi tên hiển thị thành **Zalo Rust**. Tệp chạy, thư mục dữ liệu, khóa lưu mật khẩu và lệnh CLI vẫn là `ctdozlite` nên dữ liệu và phiên đăng nhập cũ được giữ nguyên.
+- Giao diện gần Zalo PC hơn: tên người gửi trong bong bóng nhóm, danh sách chat dạng "Tên: nội dung" / "Bạn: Sticker" với thời gian tương đối ("Vài giây", "8 phút", "2 giờ"), dải ngày "13:14 Hôm nay", bảng màu tối, bo góc bong bóng và cỡ chữ.
+- Kiểm tra cập nhật trỏ về bản phát hành của fork (Nghiaxdzz/ctdozlite).
+
+### Sửa lỗi
+
+- Sticker tự tạo (gửi dưới dạng ảnh `createby=TTN_Bot`) hiển thị cỡ sticker thay vì ảnh lớn.
+- Dải ngày trong khung chat dùng múi giờ của máy thay vì cố định UTC+7 (lệch giờ trên máy đặt múi giờ khác).
+
 ## [0.1.5] - 2026-12-01
 
 ### Thay đổi
