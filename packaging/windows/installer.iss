@@ -6,7 +6,7 @@
 #define MyAppVersion "0.0.0"
 #endif
 #define MyAppPublisher "Nghiaxdzz (fork of ctdozlite by ctdoteam1110)"
-#define MyAppURL "https://github.com/Nghiaxdzz/ctdozlite"
+#define MyAppURL "https://github.com/Nghiaxdzz/zalo-rust-ctdozlite"
 #define MyAppExeName "ctdozlite.exe"
 
 [Setup]

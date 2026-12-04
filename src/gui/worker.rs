@@ -5695,7 +5695,7 @@ pub(super) fn spawn_session_worker(session: Session, gui_tx: GuiTx, egui_ctx: eg
     }
 }
 
-const GITHUB_REPO: &str = "Nghiaxdzz/ctdozlite";
+const GITHUB_REPO: &str = "Nghiaxdzz/zalo-rust-ctdozlite";
 
 pub(crate) async fn fetch_github_latest_release() -> Result<UpdateCheckResult, String> {
     let current_ver = env!("CARGO_PKG_VERSION").to_string();

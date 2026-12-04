@@ -19,7 +19,7 @@ Bản đầu tiên mang tên **Zalo Rust**: fork của [ctdozlite](https://githu
 
 - Đổi tên hiển thị thành **Zalo Rust**. Tệp chạy, thư mục dữ liệu, khóa lưu mật khẩu và lệnh CLI vẫn là `ctdozlite` nên dữ liệu và phiên đăng nhập cũ được giữ nguyên.
 - Giao diện gần Zalo PC hơn: tên người gửi trong bong bóng nhóm, danh sách chat dạng "Tên: nội dung" / "Bạn: Sticker" với thời gian tương đối ("Vài giây", "8 phút", "2 giờ"), dải ngày "13:14 Hôm nay", bảng màu tối, bo góc bong bóng và cỡ chữ.
-- Kiểm tra cập nhật trỏ về bản phát hành của fork (Nghiaxdzz/ctdozlite).
+- Kiểm tra cập nhật trỏ về bản phát hành của fork (Nghiaxdzz/zalo-rust-ctdozlite).
 
 ### Sửa lỗi
 
